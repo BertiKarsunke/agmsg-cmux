@@ -48,6 +48,83 @@ _install_fake_herdr() {
   export PATH="$TEST_SKILL_DIR/bin:$PATH"
 }
 
+_install_fake_cmux_labels() {
+  mkdir -p "$TEST_SKILL_DIR/bin"
+  cat > "$TEST_SKILL_DIR/bin/cmux" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$TEST_SKILL_DIR/cmux-labels"
+exit "${FAKE_CMUX_EXIT:-0}"
+EOF
+  chmod +x "$TEST_SKILL_DIR/bin/cmux"
+  export PATH="$TEST_SKILL_DIR/bin:$PATH"
+}
+
+@test "pane: cmux registration labels the target surface and workspace" {
+  _install_fake_cmux_labels
+  run env AGMSG_PANE_BACKEND=cmux AGMSG_PANE_SELF=child-surface CMUX_WORKSPACE_ID=workspace-1 \
+    bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_SKILL_DIR/cmux-labels")" = $'rename-tab --surface child-surface -- executor\nrename-workspace --workspace workspace-1 -- opus48' ]
+
+  rm "$TEST_SKILL_DIR/cmux-labels"
+  run env -u CMUX_WORKSPACE_ID AGMSG_PANE_BACKEND=cmux AGMSG_PANE_SELF=child-surface \
+    bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_SKILL_DIR/cmux-labels")" = $'rename-tab --surface child-surface -- executor\nrename-workspace -- opus48' ]
+}
+
+@test "pane: cmux labels are optional and failures do not prevent registration" {
+  _install_fake_cmux_labels
+  run env AGMSG_PANE_RENAME=0 AGMSG_PANE_BACKEND=cmux AGMSG_PANE_SELF=child-surface \
+    bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  [ ! -e "$TEST_SKILL_DIR/cmux-labels" ]
+
+  run env FAKE_CMUX_EXIT=1 AGMSG_PANE_BACKEND=cmux AGMSG_PANE_SELF=child-surface \
+    bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$TEST_SKILL_DIR/cmux-labels" | tr -d ' ')" = 2 ]
+  run bash "$SCRIPTS/pane.sh" lookup opus48 executor
+  [ "$status" -eq 0 ]
+  [ "$output" = $'cmux\tchild-surface\t/tmp/x\tcodex\t' ]
+}
+
+@test "pane: herdr registration labels target pane and its workspace through the stored socket" {
+  mkdir -p "$TEST_SKILL_DIR/bin"
+  cat > "$TEST_SKILL_DIR/bin/herdr" <<'EOF'
+#!/usr/bin/env bash
+printf '%s: %s\n' "${HERDR_SOCKET_PATH:-}" "$*" >> "$TEST_SKILL_DIR/herdr-labels"
+exit "${FAKE_HERDR_EXIT:-0}"
+EOF
+  chmod +x "$TEST_SKILL_DIR/bin/herdr"
+  export PATH="$TEST_SKILL_DIR/bin:$PATH"
+
+  run env AGMSG_PANE_BACKEND=herdr AGMSG_PANE_SELF=w1:p2 HERDR_SOCKET_PATH=/tmp/herdr.sock HERDR_WORKSPACE_ID=w9 \
+    bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_SKILL_DIR/herdr-labels")" = $'/tmp/herdr.sock: pane rename w1:p2 executor\n/tmp/herdr.sock: workspace rename w1 opus48' ]
+
+  rm "$TEST_SKILL_DIR/herdr-labels"
+  run env AGMSG_PANE_BACKEND=herdr AGMSG_PANE_SELF=unknown HERDR_SOCKET_PATH=/tmp/herdr.sock \
+    bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_SKILL_DIR/herdr-labels")" = '/tmp/herdr.sock: pane rename unknown executor' ]
+
+  rm "$TEST_SKILL_DIR/herdr-labels"
+  run env AGMSG_PANE_RENAME=0 AGMSG_PANE_BACKEND=herdr AGMSG_PANE_SELF=w1:p2 \
+    bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  [ ! -e "$TEST_SKILL_DIR/herdr-labels" ]
+
+  run env FAKE_HERDR_EXIT=1 AGMSG_PANE_BACKEND=herdr AGMSG_PANE_SELF=w1:p2 \
+    bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$TEST_SKILL_DIR/herdr-labels" | tr -d ' ')" = 2 ]
+  run bash "$SCRIPTS/pane.sh" lookup opus48 executor
+  [ "$status" -eq 0 ]
+  [[ "$output" == $'herdr\tw1:p2\t/tmp/x\tcodex\t'* ]]
+}
+
 @test "pane: registry_path uses run file under skill dir" {
   run bash -c 'source "$1/lib/pane.sh"; agmsg_pane_registry_path opus48 executor' _ "$SCRIPTS"
   [ "$status" -eq 0 ]

@@ -332,7 +332,26 @@ agmsg_pane_registry_write() {
   registered_at="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
   json="$(agmsg_pane_registry_json "$backend" "$addr" "$project" "$type" "$registered_at" "$socket" "$owner")" || return 1
 
-  printf '%s\n' "$json" > "$path"
+  printf '%s\n' "$json" > "$path" || return 1
+  if [ "${AGMSG_PANE_RENAME:-1}" != 0 ]; then
+    case "$backend" in
+      cmux)
+        cmux rename-tab --surface "$addr" -- "$name" >/dev/null 2>&1 || true
+        if [ -n "${CMUX_WORKSPACE_ID:-}" ]; then
+          cmux rename-workspace --workspace "$CMUX_WORKSPACE_ID" -- "$team" >/dev/null 2>&1 || true
+        else
+          cmux rename-workspace -- "$team" >/dev/null 2>&1 || true
+        fi
+        ;;
+      herdr)
+        agmsg_pane_herdr "$socket" pane rename "$addr" "$name" >/dev/null 2>&1 || true
+        case "$addr" in
+          *:*) agmsg_pane_herdr "$socket" workspace rename "${addr%%:*}" "$team" >/dev/null 2>&1 || true ;;
+        esac
+        ;;
+    esac
+  fi
+  return 0
 }
 
 agmsg_pane_registry_field() {
