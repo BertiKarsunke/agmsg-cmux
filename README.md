@@ -18,12 +18,15 @@ Pane registrations follow the role lifecycle:
 - For Claude Code, `scripts/actas-claim.sh` refreshes the registration to the current pane after an `actas` claim succeeds.
 - Turn-mode agents such as Codex, Gemini, Copilot, Cursor, OpenCode, Antigravity, and Hermes re-register the current pane with `scripts/pane.sh register` inside their own `actas` skill command flow.
 - `scripts/reset.sh`, used by reset/drop flows, clears the pane registration for the removed role.
+- On graceful session exit, the session clears its own pane registrations; registrations owned by another session are preserved.
 
 That lets agmsg-cmux-bridge track the live pane for a role as the role joins, switches, and drops.
 
 ## How It Works
 
 Pane support lives in `scripts/lib/pane.sh` and `scripts/pane.sh`. The backend is detected automatically: tmux uses `$TMUX_PANE` when `$TMUX` and `tmux` are available; cmux uses `cmux identify --json` and its `caller.surface_ref` value, with `$CMUX_SURFACE_ID` as a fallback; WezTerm/Kaku uses `$WEZTERM_PANE` and the `$WEZTERM_UNIX_SOCKET` or `$KAKU_UNIX_SOCKET` socket; herdr uses `$HERDR_PANE_ID` when `$HERDR_ENV=1` (including its configured socket). Herdr supports spawn, nudge, despawn, and doctor, and was verified with herdr 0.7.0.
+
+On cmux and herdr, registration also attempts to name the workspace after the team and the cmux tab or herdr pane after the agent. Set `AGMSG_PANE_RENAME=0` to disable this best-effort rename.
 
 Registrations are written under the installed skill directory as:
 
@@ -100,7 +103,7 @@ Open your project in your agent (Claude Code, Codex, Gemini CLI, etc.) and run:
 $agmsg              # Codex, Gemini CLI, Antigravity
 ```
 
-On first use it asks for a **team name** (joins an existing team or creates a new one) and an **agent name** for this project — that's the whole onboarding. After that, talk to your agent naturally:
+Team selection prefers an explicit `--team`, then a valid current-session binding, then the resolved project basename. On first use, select an **agent name** for the selected team (joining or creating it as needed); stored registrations alone do not establish this session's role. An explicit `whoami.sh --team` never falls back to another team. After that, talk to your agent naturally:
 
 - *"send alice a message saying the deploy is done"*
 - *"check my messages"*
@@ -122,6 +125,8 @@ Same project, same agent type, different role — for example a `tech-lead` iden
 
 `actas <name>` is **exclusive across sessions**: it switches both sending and receiving to `<name>`, claims a lock that stops peer sessions from subscribing to the same name, and refuses if another session already holds it. `drop` releases the lock. If a lock gets stuck, drop the role from the holding session or end that session.
 
+The selected team and name scope the `actas` claim and monitor watcher, including when restoring a role. Turn delivery and pane refresh use the session-bound pair when available; without a binding, turn delivery falls back to all registered pairs and skips pane refresh.
+
 See [docs/actas.md](docs/actas.md) for the full mechanics — exclusivity model, recovery, liveness / PID recycling, Codex caveat.
 
 ### Spawn a new agent (`spawn`)
@@ -134,7 +139,9 @@ Where `actas` switches *this* session to a different role, `spawn` brings up a *
 /agmsg spawn codex reviewer --boot-prompt "review the diff on this branch"  # joins AND starts the task
 ```
 
-`spawn <type> <name>` pre-joins `<name>`, then launches the target CLI with the actas slash command (`/<your-command> actas <name>`, matching your install command name) as its initial prompt. If the current session is inside **tmux**, it opens in a new pane (or `--window` for a new window, `--split h|v` for the direction); otherwise it opens a new **OS terminal** window.
+`spawn <type> <name>` pre-joins `<name>`, then launches the target CLI with the actas slash command (`/<your-command> actas <name>`, matching your install command name) as its initial prompt. It opens a native pane in **tmux**, **cmux**, **WezTerm/Kaku**, or **herdr** when available; otherwise it opens a new **OS terminal** window. In tmux, `--window` opens a new window, and `--split h|v` controls the split direction.
+
+After a cmux split, `respawn-pane` is attempted up to 25 times at 0.2-second intervals; final failure closes the created surface. Spawned Codex agents automatically receive `--no-daemon` when their CLI supports it and the delivery mode is known and is not `monitor`.
 
 Pass `--boot-prompt <text>` to hand the new agent an initial task: the boot prompt becomes the actas slash command followed (newline-separated) by your text, so the agent claims its identity **and** acts on the task in the same first turn. This is the only way to give a one-shot goal to a **codex** peer, which has no Monitor and so never notices a message you `send` after it goes idle.
 
@@ -372,9 +379,10 @@ Pane commands:
 
 ```bash
 ~/.agents/skills/agmsg/scripts/pane.sh register <team> <name> [type] [project] [owner]
-~/.agents/skills/agmsg/scripts/pane.sh status [<team> <name>]
+~/.agents/skills/agmsg/scripts/pane.sh status [--all | <team> <name>]
+~/.agents/skills/agmsg/scripts/pane.sh doctor [--all | <team> <name>]
 ~/.agents/skills/agmsg/scripts/pane.sh lookup <team> <name>
-~/.agents/skills/agmsg/scripts/pane.sh test <team> <name>
+~/.agents/skills/agmsg/scripts/pane.sh test [--timeout <seconds>] <team> <name>
 ~/.agents/skills/agmsg/scripts/pane.sh unregister <team> <name>
 ```
 
@@ -385,12 +393,13 @@ Command summary:
 - `inbox.sh`: reads new messages for an agent and marks them as read.
 - `history.sh`: prints message history for a team.
 - `pane.sh register`: records the current tmux/cmux/WezTerm/Kaku/herdr pane for a role; a different or ownerless writer cannot replace a live-owned registration.
-- `pane.sh status`: lists pane registrations, or one registration when team and name are supplied.
+- `pane.sh status`: lists registrations for teams related to the current project, or one registration when team and name are supplied; `--all` lists all registrations.
+- `pane.sh doctor`: diagnoses the backend and registrations with the same project, pair, or `--all` scope.
 - `pane.sh lookup`: prints the registered backend, address, project, and type in a machine-readable form.
-- `pane.sh test`: injects a test ping into the registered live pane.
+- `pane.sh test`: injects a test ping and reports whether the agent reads it as `responsive` or `unresponsive`; `--timeout` sets the wait in seconds.
 - `pane.sh unregister`: removes the pane registration for a role.
 
-A project can belong to multiple teams; monitor and turn-mode delivery both process every `(team, agent)` pair registered for that project.
+A project can belong to multiple teams. Without a selected role, monitor and turn-mode delivery can process registered `(team, agent)` pairs for that project; a selected or session-bound role narrows delivery as described above.
 
 ## Uninstall
 
@@ -410,9 +419,11 @@ Auto-detects installed skill directories and cleans up: skill files, slash comma
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AGMSG_TEAM_LEADER` | `planner` | Agent name that receives `[JOIN]` inbox notices when a new member or role joins a team. |
+| `AGMSG_TEAM_LEADER` | `planner` | Agent name that receives best-effort `[JOIN]` notices for new members; rejoining or a missing leader sends no notice. |
 | `AGMSG_ANNOUNCE_JOIN` | `1` | Set to `0` to disable join announcement notices. |
 | `AGMSG_PANE_PUSH` | `1` | Set to `0` to disable send-time pane injection while keeping normal SQLite messaging. |
+| `AGMSG_PANE_RENAME` | `1` | Set to `0` to disable best-effort workspace and tab/pane renaming on cmux and herdr registration. |
+| `AGMSG_PANE_TEST_TIMEOUT` | `15` | Default wait in seconds for `pane.sh test`; overridden by `--timeout`. |
 | `AGMSG_PANE_COMMIT_DELAY` | `0.4` | Delay, in seconds, between injected text and the two Enter key sends used to commit the prompt. |
 | `AGMSG_LEAVE_ON_EXIT` | `0` | Set to `1` to clear this project/type's registration when the session ends (SessionEnd hook). Off by default — registrations normally survive restarts so an agent rejoins as the same role. Only fires on a graceful exit (a hard kill/crash skips the hook); no-ops when the project/type has more than one identity. Export it in your shell profile so the hook process inherits it. |
 | `AGMSG_GC_ON_LIST` | `0` | Set to `1` to make `team.sh` also remove `[stale]` members (those whose pane marker proves their session died on this host) when it lists the team — the lazy backstop for the hard kills `AGMSG_LEAVE_ON_EXIT` can't catch. Off by default; `team.sh` otherwise only tags liveness, never mutates. Members with no marker (`[unknown]`, idle/persistent) or a pane on another host are never removed. |
