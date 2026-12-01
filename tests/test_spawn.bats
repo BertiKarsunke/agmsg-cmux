@@ -273,6 +273,7 @@ EOF
   [[ "$output" == *"/$cmd"* ]]
   [[ "$output" == *"actas"* ]]
   [[ "$output" == *"alice"* ]]
+  [[ "$output" == *"--team"* && "$output" == *"myteam"* ]]
   [[ "$output" == *"$PROJ"* ]]
 }
 

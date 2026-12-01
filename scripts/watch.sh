@@ -9,7 +9,7 @@ source "$(cd "$(dirname "$0")" && pwd)/lib/compat.sh"
 # hook (`session-start.sh`), but also works standalone as `tail -f` for
 # inbox: any agent runtime that can read stdout can consume it.
 #
-# Usage: watch.sh <session_id> <project_path> <agent_type> [active_name]
+# Usage: watch.sh <session_id> <project_path> <agent_type> [active_name] [team]
 #
 # Behavior:
 #   - Resolves (team, agent) pairs for (project_path, agent_type) via
@@ -40,6 +40,7 @@ SESSION_ID="${1:-}"
 PROJECT_PATH="${2:?Missing project_path}"
 AGENT_TYPE="${3:?Missing agent_type}"
 ACTIVE_NAME="${4:-}"
+ACTIVE_TEAM="${5:-}"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SKILL_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -432,8 +433,8 @@ _install_changed() {
 
 # Resolve subscription set.
 PAIRS="$("$SCRIPT_DIR/identities.sh" "$PROJECT_PATH" "$AGENT_TYPE")"
-if [ -n "$ACTIVE_NAME" ]; then
-  PAIRS=$(printf '%s\n' "$PAIRS" | awk -v n="$ACTIVE_NAME" -F'\t' 'NF >= 2 && $2 == n')
+if [ -n "$ACTIVE_NAME" ] || [ -n "$ACTIVE_TEAM" ]; then
+  PAIRS=$(printf '%s\n' "$PAIRS" | awk -v n="$ACTIVE_NAME" -v t="$ACTIVE_TEAM" -F'\t' 'NF >= 2 && (n == "" || $2 == n) && (t == "" || $1 == t)')
 fi
 
 # Honor actas exclusivity locks. A (team, agent) pair currently owned by

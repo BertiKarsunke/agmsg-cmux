@@ -672,10 +672,11 @@ _seed_role_record() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"resumed role"* ]]
   [[ "$output" == *"acting as alice"* ]]
-  # The 4th watch.sh arg restricts receive to the role.
+  # The 4th and 5th watch.sh args restrict receive to the team and role.
   local cmdline; cmdline=$(printf '%s\n' "$output" | sed -n 's/^[[:space:]]*command: //p')
   eval "set -- $cmdline"
   [ "$5" = "alice" ]
+  [ "$6" = "team" ]
 }
 
 @test "session-start: an unrecorded sid emits the generic directive (#339)" {

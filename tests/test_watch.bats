@@ -23,6 +23,33 @@ teardown() {
   teardown_test_env
 }
 
+@test "watch: selected team consumes only that team's messages for a shared name" {
+  bash "$SCRIPTS/join.sh" other alice claude-code "$PROJ" >/dev/null
+  bash "$SCRIPTS/join.sh" other bob claude-code "$PROJ" >/dev/null
+  bash "$SCRIPTS/send.sh" team bob alice selected-message >/dev/null
+  bash "$SCRIPTS/send.sh" other bob alice other-message >/dev/null
+  local out="$BATS_TEST_TMPDIR/selected-watch" pid i
+  AGMSG_WATCH_INTERVAL=1 bash "$SCRIPTS/watch.sh" selected-sid "$PROJ" claude-code alice team >"$out" 2>/dev/null 3>&- 4>&- &
+  pid=$!
+  _wait_for_file_contains "$out" selected-message "$pid"
+  for i in $(seq 1 100); do
+    [ "$(_read_cursor team alice)" -gt 0 ] && break
+    sleep 0.1
+  done
+  _stop_watcher "$pid"
+  [ "$(_read_cursor team alice)" -gt 0 ]
+  [ "$(_read_cursor other alice)" -eq 0 ]
+  ! grep -q other-message "$out"
+  run bash "$SCRIPTS/inbox.sh" other alice
+  [[ "$output" == *other-message* ]]
+
+  bash "$SCRIPTS/send.sh" other bob alice unscoped-message >/dev/null
+  AGMSG_WATCH_INTERVAL=1 bash "$SCRIPTS/watch.sh" unscoped-sid "$PROJ" claude-code alice >"$out" 2>/dev/null 3>&- 4>&- &
+  pid=$!
+  _wait_for_file_contains "$out" unscoped-message "$pid"
+  _stop_watcher "$pid"
+}
+
 # Run watch.sh in the background for <secs> seconds, capturing stdout to <out>.
 # Returns once the watcher has been stopped.
 run_watcher_for() {

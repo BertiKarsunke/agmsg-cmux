@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Pre-flight claim used by the `actas` skill-command flow.
 #
-# Usage: actas-claim.sh <project> <type> <name> <session_id>
+# Usage: actas-claim.sh <project> <type> <name> <session_id> [team]
 #
 # Looks up which team(s) <name> is registered in for (project, type) and
 # attempts to claim the actas exclusivity lock for each matching (team, name)
@@ -27,6 +27,7 @@ PROJECT="${1:?Usage: actas-claim.sh <project> <type> <name> <session_id>}"
 TYPE="${2:?Missing type}"
 NAME="${3:?Missing name}"
 SESSION_ID="${4:?Missing session_id}"
+SELECTED_TEAM="${5:-}"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SKILL_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"  # actas-lock.sh requires SKILL_DIR
@@ -57,6 +58,7 @@ TEAMS=""
 while IFS=$'\t' read -r team agent; do
   [ -z "$team" ] && continue
   [ "$agent" = "$NAME" ] || continue
+  [ -z "$SELECTED_TEAM" ] || [ "$team" = "$SELECTED_TEAM" ] || continue
   TEAMS="${TEAMS:+$TEAMS$'\n'}$team"
 done < <("$SCRIPT_DIR/identities.sh" "$PROJECT" "$TYPE")
 

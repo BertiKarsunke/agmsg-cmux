@@ -314,7 +314,7 @@ fi
 # If this session's bare sid was recorded as a role's seat (by actas-claim, or
 # codex actas), and that (team, agent) is registered for THIS project, emit the
 # ROLE-FILTERED directive instead of the generic unfiltered one: watch.sh with a
-# 4th <agent> arg restricts receive to that role AND re-claims its exclusivity
+# 4th <agent> and 5th <team> args restrict receive to that seat and re-claim its exclusivity
 # lock. This covers a manual `claude --resume <uuid>` that bypasses spawn's actas
 # boot prompt -- the resumed session re-arms as its role automatically. When no
 # record matches, narrowing (#982) tries the actas lock this sid owns; if the
@@ -370,9 +370,9 @@ WATCH="$SKILL_DIR/scripts/watch.sh"
 # Shell-quote each argv so the host can paste the command into Monitor and run
 # it verbatim. A plain '...' wrap breaks on paths with an apostrophe
 # (/Users/o'brien/...); printf %q escapes spaces, quotes and other metacharacters
-# safely for shell re-execution (#188). A resumed role adds the 4th <agent> arg.
+# safely for shell re-execution (#188). A resumed role adds agent and team args.
 if [ -n "$ROLE_NAME" ]; then
-  WATCH_COMMAND="$(printf '%q %q %q %q %q' "$WATCH" "$INSTANCE_ID" "$PROJECT" "$TYPE" "$ROLE_NAME")"
+  WATCH_COMMAND="$(printf '%q %q %q %q %q %q' "$WATCH" "$INSTANCE_ID" "$PROJECT" "$TYPE" "$ROLE_NAME" "$ROLE_TEAM")"
   # State the seat's basis honestly: the reader launches a watcher on the strength
   # of this sentence, so a recorded seat and an inferred one must not read alike
   # (#982/#993). The record path has an explicit role-session record; the narrowing
@@ -392,7 +392,7 @@ any other action in this session.
   description: agmsg inbox stream (acting as $ROLE_NAME)
   persistent: true
 
-The 4th argument restricts receive to \`$ROLE_NAME\` only and re-claims its actas
+The 4th and 5th arguments restrict receive to \`$ROLE_NAME\` in \`$ROLE_TEAM\` and re-claim its actas
 exclusivity lock — a resume restores context but not runtime state, so this
 re-establishes the role. Send with \`send.sh ... $ROLE_NAME ...\` (this session's
 active FROM is \`$ROLE_NAME\`). Each output line is one message:

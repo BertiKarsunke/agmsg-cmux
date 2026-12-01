@@ -43,6 +43,25 @@ fake_session() {
 
 # --- actas-claim.sh ---
 
+@test "actas-claim: selected team isolates same-name registrations" {
+  fake_register A alice
+  fake_register B alice
+  run bash "$SKILL_DIR/scripts/actas-claim.sh" /tmp/p1 claude-code alice sid-me A
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | grep '^status=')" = 'status=ok team=A' ]
+  [ "$(actas_lock_owner A alice)" = sid-me ]
+  [ ! -f "$(actas_lock_path B alice)" ]
+
+  run bash "$SKILL_DIR/scripts/actas-claim.sh" /tmp/p1 claude-code alice sid-me missing
+  [ "$status" -eq 2 ]
+  [ "$(printf '%s\n' "$output" | grep '^status=')" = 'status=not_registered' ]
+
+  run bash "$SKILL_DIR/scripts/actas-claim.sh" /tmp/p1 claude-code alice sid-me
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'team=A'* && "$output" == *'team=B'* ]]
+  [ "$(actas_lock_owner B alice)" = sid-me ]
+}
+
 @test "actas-claim: status=ok and claim recorded when role is free" {
   fake_register T alice
   fake_session "sid-me" >/dev/null
