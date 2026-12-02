@@ -847,6 +847,7 @@ YAML
   [ "$status" -ne 0 ]
   [[ "$output" == *"respawn-pane failed"* ]]
   grep -Fq "surface:7" "$TEST_SKILL_DIR/run/fake-cmux-closed"
+  grep -Fq -- "--force" "$TEST_SKILL_DIR/run/fake-cmux-closed"
 }
 
 @test "spawn: consecutive cmux spawns synchronously register distinct child surfaces" {

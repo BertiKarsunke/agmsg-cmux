@@ -673,7 +673,7 @@ launch_in_cmux() {
   for _try in $(seq 1 25); do
     cmux respawn-pane --surface "$surface_ref" ${ws_args[@]+"${ws_args[@]}"} --command "$boot_cmd" >/dev/null 2>&1 && break
     if [ "$_try" -eq 25 ]; then
-      cmux close-surface --surface "$surface_ref" ${ws_args[@]+"${ws_args[@]}"} >/dev/null 2>&1 || true
+      cmux close-surface --force --surface "$surface_ref" ${ws_args[@]+"${ws_args[@]}"} >/dev/null 2>&1 || true
       die "cmux respawn-pane failed for $surface_ref"
     fi
     sleep 0.2

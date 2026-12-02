@@ -38,6 +38,17 @@ EOF
   export PATH="$TEST_SKILL_DIR/bin:$PATH"
 }
 
+_install_fake_cmux() {
+  mkdir -p "$TEST_SKILL_DIR/bin"
+  cat > "$TEST_SKILL_DIR/bin/cmux" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$TEST_SKILL_DIR/run/fake-cmux-close"
+exit "${FAKE_CMUX_CLOSE_STATUS:-0}"
+EOF
+  chmod +x "$TEST_SKILL_DIR/bin/cmux"
+  export PATH="$TEST_SKILL_DIR/bin:$PATH"
+}
+
 @test "despawn: graceful — ctrl:despawn makes the member drop its role" {
   bash "$SCRIPTS/join.sh" team alice claude-code "$PROJ" >/dev/null
   bash "$SCRIPTS/join.sh" team leader claude-code "$PROJ" >/dev/null
@@ -150,6 +161,35 @@ _control_row_exists_for_alice() {
   run bash "$SCRIPTS/despawn.sh" team leader alice --force
   [ "$status" -ne 0 ]
   [[ "$output" =~ "no placement record" ]]
+}
+
+@test "despawn --force: closes recorded cmux surface with --force" {
+  _install_fake_cmux
+  bash "$SCRIPTS/join.sh" team alice codex "$PROJ" >/dev/null
+  printf 'cmux:surface:99\t%s\tcodex\n' "$PROJ" > "$RUN/spawn.team__alice"
+
+  run env CMUX_WORKSPACE_ID=workspace:3 bash "$SCRIPTS/despawn.sh" team leader alice --force
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"status=forced"* ]]
+  grep -Fxq -- 'close-surface --force --surface surface:99 --workspace workspace:3' "$RUN/fake-cmux-close"
+  [ ! -f "$RUN/spawn.team__alice" ]
+}
+
+@test "despawn --force: warns when cmux close fails and still cleans up" {
+  _install_fake_cmux
+  bash "$SCRIPTS/join.sh" team alice codex "$PROJ" >/dev/null
+  printf 'cmux:surface:99\t%s\tcodex\n' "$PROJ" > "$RUN/spawn.team__alice"
+  printf 'somesid\n' > "$RUN/actas.team__alice.session"
+
+  run env CMUX_WORKSPACE_ID=workspace:3 FAKE_CMUX_CLOSE_STATUS=1 \
+    bash "$SCRIPTS/despawn.sh" team leader alice --force
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"despawn: cmux close-surface failed for surface:99"* ]]
+  [[ "$output" == *"status=forced"* ]]
+  [ ! -f "$RUN/spawn.team__alice" ]
+  [ ! -f "$RUN/actas.team__alice.session" ]
+  run bash "$SCRIPTS/identities.sh" "$PROJ" codex
+  [[ "$output" != *alice* ]]
 }
 
 @test "despawn: times out (exit 3) when the member never drops" {

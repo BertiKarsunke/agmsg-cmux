@@ -79,12 +79,14 @@ kill_tmux_placement() {
 
 kill_cmux_placement() {
   local target="$1"
-  command -v cmux >/dev/null 2>&1 || return 0
   local -a workspace_args=()
   if [ -n "${CMUX_WORKSPACE_ID:-}" ]; then
     workspace_args=(--workspace "$CMUX_WORKSPACE_ID")
   fi
-  cmux close-surface --surface "$target" "${workspace_args[@]}" >/dev/null 2>&1 || true
+  if ! command -v cmux >/dev/null 2>&1 ||
+     ! cmux close-surface --force --surface "$target" "${workspace_args[@]}" >/dev/null 2>&1; then
+    echo "despawn: cmux close-surface failed for $target" >&2
+  fi
 }
 
 kill_wezterm_placement() {

@@ -542,7 +542,7 @@ agmsg_watch_self_close() {
       if [ -n "${CMUX_WORKSPACE_ID:-}" ]; then
         workspace_args=(--workspace "$CMUX_WORKSPACE_ID")
       fi
-      cmux close-surface --surface "$target" "${workspace_args[@]}" >/dev/null 2>&1
+      cmux close-surface --force --surface "$target" "${workspace_args[@]}" >/dev/null 2>&1
       ;;
     wezterm)
       target="$(agmsg_pane_self wezterm 2>/dev/null || true)"
