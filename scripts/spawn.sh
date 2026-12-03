@@ -681,6 +681,14 @@ launch_in_cmux() {
   # Record placement by UUID (stable) when we have it; short refs can shift.
   record_spawn_placement "cmux:${surface_uuid:-$surface_ref}"
   record_spawn_pane_registry cmux "${surface_uuid:-$surface_ref}"
+
+  if [ "${AGMSG_CMUX_EQUALIZE:-1}" != "0" ] && [ -n "$workspace_id" ]; then
+    local equalize_params
+    if ! equalize_params="$(agmsg_sqlite_mem "SELECT json_object('workspace_id', '${workspace_id//\'/\'\'}');" 2>/dev/null)" \
+      || ! cmux rpc workspace.equalize_splits "$equalize_params" >/dev/null 2>&1; then
+      echo "spawn: warning: cmux workspace split equalization failed" >&2
+    fi
+  fi
 }
 
 launch_in_wezterm() {

@@ -28,6 +28,8 @@ Pane support lives in `scripts/lib/pane.sh` and `scripts/pane.sh`. The backend i
 
 On cmux and herdr, registration also attempts to name the workspace after the team and the cmux tab or herdr pane after the agent. Set `AGMSG_PANE_RENAME=0` to disable this best-effort rename.
 
+After a successful cmux split spawn, agmsg makes a best-effort attempt to equalize the workspace's pane sizes when `CMUX_WORKSPACE_ID` is available. Set `AGMSG_CMUX_EQUALIZE=0` to disable this; unsupported or failed equalization only prints a warning.
+
 Registrations are written under the installed skill directory as:
 
 ```text

@@ -29,6 +29,7 @@ EOF
   # live session.
   unset TMUX
   unset HERDR_ENV HERDR_PANE_ID HERDR_WORKSPACE_ID
+  unset AGMSG_CMUX_EQUALIZE
   export AGMSG_TERMINAL="$STUB_BIN/record.sh {cmd}"
 
   export PROJ="$TEST_SKILL_DIR/proj"
@@ -78,6 +79,12 @@ case "\$cmd" in
   close-surface)
     printf '%s\n' "\$*" >> "\$TEST_SKILL_DIR/run/fake-cmux-closed"
     exit 0
+    ;;
+  rpc)
+    printf '%s\n' "\$*" >> "\$TEST_SKILL_DIR/run/fake-cmux-rpc"
+    echo '{"equalized":true}'
+    echo 'fake cmux RPC stderr' >&2
+    exit "\${FAKE_CMUX_RPC_STATUS:-0}"
     ;;
   read-screen|send|send-key)
     exit 0
@@ -831,10 +838,44 @@ YAML
   mkdir -p "$TEST_SKILL_DIR/run"
   AGMSG_PANE_BACKEND=none bash "$SCRIPTS/join.sh" myteam existing codex "$PROJ"
   run env -u TMUX -u AGMSG_TERMINAL FAKE_CMUX_RESPAWN_FAILS=3 AGMSG_PANE_BACKEND=cmux AGMSG_PANE_SELF="$parent" \
+    CMUX_WORKSPACE_ID=CCCCCCCC-2222-4222-8222-222222222222 \
     bash "$SCRIPTS/spawn.sh" codex bob --project "$PROJ" --team myteam --no-wait
   [ "$status" -eq 0 ]
   grep -Fq "AGMSG_PANE_SELF=BBBBBBBB-1111-4111-8111-111111111111" "$TEST_SKILL_DIR/run/fake-cmux-respawn-args"
   [ ! -f "$TEST_SKILL_DIR/run/fake-cmux-closed" ]
+  [ "$(cat "$TEST_SKILL_DIR/run/fake-cmux-rpc")" = 'workspace.equalize_splits {"workspace_id":"CCCCCCCC-2222-4222-8222-222222222222"}' ]
+  [[ "$output" != *"warning:"* ]]
+  [[ "$output" != *"fake cmux RPC stderr"* ]]
+  [[ "$output" != *'"equalized"'* ]]
+}
+
+@test "spawn: cmux equalization failure only emits one warning" {
+  _install_fake_cmux_spawn
+  run env -u AGMSG_TERMINAL AGMSG_PANE_BACKEND=cmux AGMSG_PANE_SELF=surface:1 \
+    CMUX_WORKSPACE_ID=CCCCCCCC-2222-4222-8222-222222222222 FAKE_CMUX_RPC_STATUS=1 \
+    bash "$SCRIPTS/spawn.sh" codex bob --project "$PROJ" --team myteam --no-wait
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$TEST_SKILL_DIR/run/fake-cmux-rpc" | tr -d ' ')" -eq 1 ]
+  [ "$(printf '%s\n' "$output" | grep -c 'spawn: warning: cmux workspace split equalization failed')" -eq 1 ]
+  [[ "$output" != *"fake cmux RPC stderr"* ]]
+  [[ "$output" != *'"equalized"'* ]]
+}
+
+@test "spawn: cmux equalization can be disabled" {
+  _install_fake_cmux_spawn
+  run env -u AGMSG_TERMINAL AGMSG_PANE_BACKEND=cmux AGMSG_PANE_SELF=surface:1 \
+    CMUX_WORKSPACE_ID=CCCCCCCC-2222-4222-8222-222222222222 AGMSG_CMUX_EQUALIZE=0 \
+    bash "$SCRIPTS/spawn.sh" codex bob --project "$PROJ" --team myteam --no-wait
+  [ "$status" -eq 0 ]
+  [ ! -f "$TEST_SKILL_DIR/run/fake-cmux-rpc" ]
+}
+
+@test "spawn: cmux skips equalization without a workspace id" {
+  _install_fake_cmux_spawn
+  run env -u AGMSG_TERMINAL -u CMUX_WORKSPACE_ID AGMSG_PANE_BACKEND=cmux AGMSG_PANE_SELF=surface:1 \
+    bash "$SCRIPTS/spawn.sh" codex bob --project "$PROJ" --team myteam --no-wait
+  [ "$status" -eq 0 ]
+  [ ! -f "$TEST_SKILL_DIR/run/fake-cmux-rpc" ]
 }
 
 @test "spawn: cmux closes the orphan split when respawn-pane keeps failing" {
@@ -843,11 +884,13 @@ YAML
   mkdir -p "$TEST_SKILL_DIR/run"
   AGMSG_PANE_BACKEND=none bash "$SCRIPTS/join.sh" myteam existing codex "$PROJ"
   run env -u TMUX -u AGMSG_TERMINAL FAKE_CMUX_RESPAWN_FAILS=999 AGMSG_PANE_BACKEND=cmux AGMSG_PANE_SELF="$parent" \
+    CMUX_WORKSPACE_ID=CCCCCCCC-2222-4222-8222-222222222222 \
     bash "$SCRIPTS/spawn.sh" codex bob --project "$PROJ" --team myteam --no-wait
   [ "$status" -ne 0 ]
   [[ "$output" == *"respawn-pane failed"* ]]
   grep -Fq "surface:7" "$TEST_SKILL_DIR/run/fake-cmux-closed"
   grep -Fq -- "--force" "$TEST_SKILL_DIR/run/fake-cmux-closed"
+  [ ! -f "$TEST_SKILL_DIR/run/fake-cmux-rpc" ]
 }
 
 @test "spawn: consecutive cmux spawns synchronously register distinct child surfaces" {
